@@ -16,7 +16,7 @@ import {
   reportSourceReading,
 } from "@/lib/farm-reading-context";
 import type { Report, Reading } from "@shared/schema";
-import { flushSync } from "react-dom";
+import { parseReportAnalysis } from "@shared/report-analysis";
 import { Link, useRoute, useLocation } from "wouter";
 import { WeatherCard } from "@/components/weather-card";
 import { BenchmarkChart } from "@/components/benchmark-chart";
@@ -72,7 +72,7 @@ import L from "leaflet";
 import icon from "leaflet/dist/images/marker-icon.png";
 import iconShadow from "leaflet/dist/images/marker-shadow.png";
 
-import { ReportTemplate } from "@/components/ReportTemplate";
+
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -147,9 +147,6 @@ export default function FarmDetails() {
     number | null
   >(null);
   const [activeTab, setActiveTab] = React.useState("monitoring");
-  const reportRef = React.useRef<HTMLDivElement>(null);
-  const [pdfReport, setPdfReport] = React.useState<Report | null>(null);
-  const [pdfConfig, setPdfConfig] = React.useState<ReportConfig | undefined>();
   const [pdfBusy, setPdfBusy] = React.useState(false);
   const orderedReports = [...(reports || [])].sort(
     (a, b) =>
@@ -316,89 +313,23 @@ export default function FarmDetails() {
   const handleDownloadPDF = async (report: Report, config?: ReportConfig) => {
     if (pdfBusy) return;
     setPdfBusy(true);
-    flushSync(() => {
-      setPdfReport(report);
-      setPdfConfig(config);
-    });
     try {
-      if (!reportRef.current)
-        throw new Error("Template de relatório não encontrado no DOM");
-      const [{ default: jsPDF }, { default: html2canvas }] = await Promise.all([
-        import("jspdf"),
-        import("html2canvas"),
-      ]);
-      const doc = new jsPDF({ orientation: "p", unit: "mm", format: "a4" });
-      toast({
-        title: "Iniciando captura",
-        description:
-          "O motor está renderizando os gráficos em alta definição...",
+      const { createReportPdf } = await import("@/lib/report-pdf");
+      const reading = reportSourceReading(report, readings || []);
+      toast({ title: "Preparando relatório", description: "Organizando análise, evidências e páginas." });
+      const doc = await createReportPdf({
+        farm, report, reading, history: readings || [], config,
+        consultant: user?.name || "Equipe SYAZ",
+        zones: reading?.id === zonesReadingId ? zones : [],
       });
-
-      await document.fonts.ready;
-      await Promise.race([
-        Promise.all(
-          Array.from(reportRef.current.querySelectorAll("img")).map((img) =>
-            img.decode().catch(() => undefined),
-          ),
-        ),
-        new Promise((resolve) => setTimeout(resolve, 10000)),
-      ]);
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-      );
-      const canvas = await html2canvas(reportRef.current, {
-        scale: 2,
-        useCORS: true,
-        logging: false,
-      });
-
-      const imgData = canvas.toDataURL("image/jpeg", 0.95);
-      const pdfWidth = doc.internal.pageSize.getWidth();
-      const imgHeight = (canvas.height * pdfWidth) / canvas.width;
-      const pdfHeight = doc.internal.pageSize.getHeight();
-
-      for (let page = 0; page < Math.ceil(imgHeight / pdfHeight); page++) {
-        if (page > 0) doc.addPage();
-        doc.addImage(
-          imgData,
-          "JPEG",
-          0,
-          -(pdfHeight * page),
-          pdfWidth,
-          imgHeight,
-        );
-      }
-
-      doc.save(
-        `SYAZ_Report_Auditoria_${farm?.name || "Fazenda"}_${format(new Date(), "dd-MM-yyyy")}.pdf`,
-      );
-      toast({
-        title: "Relatório de Auditoria Exportado",
-        description:
-          "O laudo contendo Inteligência Artificial e Biometria visual foi salvo.",
-      });
+      doc.save(`SYAZ_Relatorio_${farm.name.replace(/[^a-zA-Z0-9_-]/g, "_")}_${report.id}.pdf`);
+      toast({ title: "Relatório exportado", description: "PDF técnico com texto selecionável e páginas numeradas." });
     } catch (error: any) {
-      console.error("PDF Generation Error:", error);
-      toast({
-        title: "Erro fatal no Gerador de PDF",
-        description: error.message || String(error),
-        variant: "destructive",
-      });
+      toast({ title: "Não foi possível gerar o PDF", description: error.message || String(error), variant: "destructive" });
     } finally {
       setPdfBusy(false);
-      setPdfReport(null);
     }
   };
-
-  const pdfReading = pdfReport
-    ? reportSourceReading(pdfReport, readings || [])
-    : null;
-  const pdfSnapshot = pdfReport?.readingsSnapshot as {
-    previousReading?: Reading;
-  } | null;
-  const pdfHistory = pdfReading
-    ? (readings || []).filter((reading) => reading.date <= pdfReading.date)
-    : [];
 
   const satelliteImageCard = mapReading && (
     <motion.div
@@ -1342,6 +1273,7 @@ export default function FarmDetails() {
                 {reports && reports.length > 0 ? (
                   orderedReports.map((report, index) => {
                     const source = reportSourceReading(report, readings || []);
+                    const analysis = parseReportAnalysis(report.formalContent);
                     return (
                       <details
                         key={report.id}
@@ -1380,6 +1312,29 @@ export default function FarmDetails() {
                           <p className="text-sm text-foreground/80 leading-relaxed whitespace-pre-wrap mb-4">
                             {report.content}
                           </p>
+                          {analysis && (
+                            <div className="space-y-4 mb-5 text-sm">
+                              {[["Diagnóstico e evolução", analysis.diagnostic], ["Clima e temperatura", analysis.climate], ["Cenário preditivo", analysis.prediction]].map(([title, body]) => (
+                                <div key={title} className="border-t border-border pt-3">
+                                  <h4 className="font-semibold mb-1">{title}</h4>
+                                  <p className="text-muted-foreground leading-relaxed whitespace-pre-wrap">{body}</p>
+                                </div>
+                              ))}
+                              <h4 className="font-semibold">Plano de ação</h4>
+                              {analysis.actions.map((action, i) => (
+                                <div key={i} className="rounded-lg border border-border p-3 space-y-1">
+                                  <p className="text-xs text-primary font-semibold">{action.priority} · {action.deadline}</p>
+                                  <p className="font-medium">{action.action}</p>
+                                  <p className="text-muted-foreground">{action.reason}</p>
+                                  <p className="text-muted-foreground">Verificar: {action.verification}</p>
+                                </div>
+                              ))}
+                              <details className="text-muted-foreground">
+                                <summary className="cursor-pointer">Limitações da análise</summary>
+                                <ul className="list-disc pl-5 mt-2 space-y-1">{analysis.limitations.map((item, i) => <li key={i}>{item}</li>)}</ul>
+                              </details>
+                            </div>
+                          )}
 
                           {report.formalContent && (
                             <ReportConfigDialog
@@ -1515,29 +1470,6 @@ export default function FarmDetails() {
           )}
         </Tabs>
 
-        {/* Hidden Report Template for DOM Capture */}
-        {pdfReport && (
-          <ReportTemplate
-            ref={reportRef}
-            farm={farm}
-            currentReading={pdfReading}
-            previousReading={
-              pdfSnapshot?.previousReading?.farmId === farm.id
-                ? pdfSnapshot.previousReading
-                : null
-            }
-            historyData={dailyReadings(pdfHistory).map((reading) => ({
-              ...reading,
-              formattedDate: readingDateLabel(reading.date),
-            }))}
-            aiReport={pdfReport.formalContent || pdfReport.content}
-            consultantName={
-              pdfConfig?.consultantName || user?.name || "Equipe SYAZ"
-            }
-            readings={pdfHistory}
-            zones={pdfReading?.id === zonesReadingId ? zones : []}
-          />
-        )}
       </main>
     </div>
   );
