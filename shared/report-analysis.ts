@@ -29,7 +29,7 @@ export interface ReportPrediction {
   sampleCount: number;
   basedThrough: string;
 }
-export const REPORT_ANALYSIS_VERSION = 2;
+export const REPORT_ANALYSIS_VERSION = 3;
 export function parseReportAnalysis(text: string | null | undefined): ReportAnalysis | null {
   try {
     const result = reportAnalysisSchema.safeParse(JSON.parse(text || ''));

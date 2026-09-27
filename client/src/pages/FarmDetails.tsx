@@ -317,13 +317,16 @@ export default function FarmDetails() {
       const { createReportPdf } = await import("@/lib/report-pdf");
       const reading = reportSourceReading(report, readings || []);
       toast({ title: "Preparando relatório", description: "Organizando análise, evidências e páginas." });
+      let imageWarnings: string[] = [];
       const doc = await createReportPdf({
         farm, report, reading, history: readings || [], config,
         consultant: user?.name || "Equipe SYAZ",
         zones: reading?.id === zonesReadingId ? zones : [],
+        onImageWarnings: warnings => { imageWarnings = warnings; },
       });
       doc.save(`SYAZ_Relatorio_${farm.name.replace(/[^a-zA-Z0-9_-]/g, "_")}_${report.id}.pdf`);
-      toast({ title: "Relatório exportado", description: "PDF técnico com texto selecionável e páginas numeradas." });
+      toast({ title: imageWarnings.length ? "PDF exportado com ressalvas nas imagens" : "Relatório exportado",
+        description: imageWarnings.length ? "Algumas imagens estão indisponíveis. Os motivos estão descritos no PDF; nenhuma imagem de outra data foi substituída." : "PDF técnico com texto selecionável e páginas numeradas." });
     } catch (error: any) {
       toast({ title: "Não foi possível gerar o PDF", description: error.message || String(error), variant: "destructive" });
     } finally {

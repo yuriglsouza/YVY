@@ -38,6 +38,9 @@ test('prompt separates climate, LST and predictive scenario and validates struct
   const prompt = buildAgronomistPrompt(context);
   assert.match(prompt, /NÃO produtividade/); assert.match(prompt, /NÃO clima histórico/); assert.match(prompt, /Não prescrever/);
   assert.match(prompt, /"weather":null/); assert.match(prompt, /"prediction":null/);
+  assert.match(prompt, /negativas NÃO são fisicamente impossíveis/);
+  assert.match(prompt, /Lacunas longas/);
+  assert.match(prompt, /duas casas decimais/);
   assert.ok(parseReportAnalysis(JSON.stringify(sampleAnalysis)));
   assert.equal(parseReportAnalysis('{"summary":"incompleto"}'), null);
   const before = process.env.GEMINI_API_KEY;
@@ -49,6 +52,34 @@ test('prompt separates climate, LST and predictive scenario and validates struct
   assert.deepEqual(JSON.parse(report.formalContent), sampleAnalysis);
   response = { summary: 'Incomplete' };
   await assert.rejects(() => generateAgronomistReport(context));
+});
+
+test('PDF explains unavailable images and only recovers the exact same reading', async () => {
+  const image = readFileSync(new URL('../client/public/logo.png', import.meta.url));
+  const reading = { ...sampleReading, satelliteImage: 'https://earthengine.googleapis.com/expired', thermalImage: 'broken' };
+  const requested: string[] = [];
+  let warnings: string[] = [];
+  const doc = await createReportPdf({ farm: sampleFarm, report: { ...sampleReport, readingsSnapshot: null }, reading,
+    history: [{ ...reading, farmId: 999, satelliteImage: 'foreign' }, { ...reading, date: '2000-01-01', satelliteImage: 'wrong-date' }, { ...reading, satelliteImage: 'repaired' }],
+    onImageWarnings: value => { warnings = value; },
+  }, async url => { requested.push(url); if (url === 'broken') throw new Error('offline'); return image; });
+  assert.deepEqual(requested.sort(), ['broken', 'repaired']);
+  assert.equal(warnings.length, 2);
+  assert.ok(warnings.some(w => w.includes('não foi possível carregar')));
+  assert.match(doc.output(), /\/Subtype \/Image/);
+});
+
+test('PDF survives undecodable and legacy images without empty image pages', async () => {
+  const reading = { ...sampleReading, satelliteImage: 'https://earthengine.googleapis.com/expired', thermalImage: 'invalid' };
+  let warnings: string[] = [];
+  let calls = 0;
+  const doc = await createReportPdf({ farm: sampleFarm, report: { ...sampleReport, readingsSnapshot: null }, reading, history: [],
+    onImageWarnings: value => { warnings = value; },
+  }, async () => { calls++; return new Uint8Array([1, 2, 3]); });
+  assert.equal(calls, 1);
+  assert.equal(warnings.length, 3);
+  assert.ok(warnings.some(w => w.includes('endereço temporário antigo')));
+  assert.doesNotMatch(doc.output(), /\/Subtype \/Image/);
 });
 test('PDF supports new, legacy and long reports without mutating snapshots or requiring images', async () => {
   assert.equal(pdfNumber(0), '0,00'); assert.equal(pdfNumber(null), 'Não informado');
@@ -71,4 +102,15 @@ test('PDF retains current, previous and thermal images from the selected report'
   const doc = await createReportPdf({ farm: sampleFarm, report, reading, history: sampleHistory }, async url => { requested.push(url); return image; });
   assert.deepEqual(requested, ['current', 'previous', 'thermal']);
   assert.match(doc.output(), /\/Subtype \/Image/);
+});
+
+test('PDF keeps action heading and first action on the same page', async () => {
+  const analysis = { ...sampleAnalysis, climate: 'Condições meteorológicas exigem avaliação em campo. '.repeat(25),
+    actions: [{ priority: 'Alta', deadline: '48 horas', action: 'Vistoriar o talhão.', reason: 'Confirmar as condições observadas. '.repeat(12), verification: 'Registrar a vistoria.' }] };
+  const report = { ...sampleReport, formalContent: JSON.stringify(analysis) };
+  const doc = await createReportPdf({ farm: sampleFarm, report, reading: sampleReading, history: sampleHistory }, async () => null);
+  const pages = doc.internal.pages.filter(Boolean).map(page => page.join('\n'));
+  const actionPage = pages.find(page => page.includes('Plano de a'));
+  assert.ok(actionPage?.includes('1. ALTA'));
+  assert.ok(actionPage?.includes('Registrar a vistoria.'));
 });

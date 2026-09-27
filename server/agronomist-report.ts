@@ -69,6 +69,11 @@ REGRAS OBRIGATÓRIAS:
 - O NDVI é índice de vigor, NÃO produtividade em toneladas, sacas ou biomassa medida. Não converter NDVI em perdas financeiras.
 - A projeção é cenário de NDVI sem validação externa de acurácia; não é garantia e NÃO incorpora automaticamente a previsão meteorológica.
 - Temperatura de superfície (LST) por satélite NÃO é temperatura do ar a 2 metros nem medição de solo in loco.
+- Temperaturas negativas NÃO são fisicamente impossíveis. Um valor suspeito exige validação da fonte, horário e qualidade; nunca declarar erro confirmado ou descartar a medição apenas por diferir da previsão do ar.
+- Sob alta nebulosidade, começar pela limitação da leitura e pela verificação prioritária. NDVI alto é um valor observado, não confirmação de lavoura saudável, hidratação adequada ou recuperação comprovada.
+- Lacunas longas entre leituras não demonstram evolução contínua, novo ciclo ou recuperação. Descrever a diferença entre datas e explicitar que a causa e o intervalo não foram observados.
+- Usar números com no máximo duas casas decimais e vírgula decimal. Resumo até 500 caracteres; diagnóstico e clima até 900 cada; cenário até 600. Até 4 ações não redundantes, com justificativa curta.
+- Prazos preferencialmente relativos à emissão (por exemplo, nas próximas 48 horas); não calcular datas de calendário sem necessidade.
 - O clima é previsão atual na data de emissão, NÃO clima histórico da leitura. Se as datas estiverem afastadas, destacar essa limitação.
 - Nuvens são estimativa do período, não percentual exato de obstrução do talhão. Valores ópticos sob nuvens exigem cautela.
 - Zero é um valor válido; null significa indisponível. Ausência de informação não significa ausência de risco.

@@ -28,7 +28,7 @@ async function loadImage(url: string): Promise<Uint8Array | null> {
 
 export async function createReportPdf(input: {
   farm: Farm; report: Report; reading: Reading | null; history: Reading[];
-  consultant?: string; config?: ReportConfig; zones?: any[];
+  consultant?: string; config?: ReportConfig; zones?: any[]; onImageWarnings?: (warnings: string[]) => void;
 }, imageLoader = loadImage) {
   const { report, config } = input;
   const snapshot = report.readingsSnapshot as {
@@ -57,14 +57,21 @@ export async function createReportPdf(input: {
   }
   function newPage() { doc.addPage(); header(); }
   function space(height: number) { if (y + height > 273) newPage(); }
+  function textHeight(value: unknown, size = 10, bold = false) {
+    doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(size);
+    return doc.splitTextToSize(safeText(value), 176).length * (size * .45 + .7) + 3;
+  }
   function text(value: unknown, size = 10, color = navy, bold = false) {
     doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(size);
     const lines = doc.splitTextToSize(safeText(value), 176) as string[];
     const lineHeight = size * .45 + .7;
+    // Keep ordinary paragraphs together; very long legacy text may span pages.
+    const height = lines.length * lineHeight + 3;
+    if (height <= 233) space(height);
     for (const line of lines) { space(lineHeight); doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(size); doc.setTextColor(color); doc.text(line, 17, y); y += lineHeight; }
     y += 3;
   }
-  function section(title: string) { space(22); y += 3; text(title, 13, green, true); }
+  function section(title: string, followingHeight = 18) { space(textHeight(title, 13, true) + 3 + Math.min(followingHeight, 180)); y += 3; text(title, 13, green, true); }
   function note(value: string) { text(value, 9, muted); }
   header();
   text('RELATÓRIO AGRONÔMICO', 10, green, true);
@@ -99,7 +106,7 @@ export async function createReportPdf(input: {
   }
   if (previous && reading) note(`Variação absoluta de NDVI desde ${dateLabel(previous.date)}: ${pdfNumber(reading.ndvi - previous.ndvi)}. Não representa variação percentual de produtividade.`);
 
-  newPage(); section('03 / Clima e cenário prospectivo');
+  section('03 / Clima e cenário prospectivo', analysis ? textHeight(analysis.climate) : 18);
   if (analysis) text(analysis.climate);
   if (weather) {
     note(`Fonte: Open-Meteo | Consulta: ${dateLabel(weather.fetchedAt)} | Fuso: ${weather.timezone}`);
@@ -111,14 +118,18 @@ export async function createReportPdf(input: {
   else note('Projeção indisponível: pode faltar histórico recente suficiente ou resposta do serviço preditivo.');
   if (analysis) text(analysis.prediction);
   note('Projeção exploratória, sem acurácia validada neste relatório. Não é previsão de produtividade nem incorpora automaticamente o clima futuro.');
-  section('04 / Plano de ação priorizado');
+  const actionHeight = (action: NonNullable<typeof analysis>['actions'][number], i: number) =>
+    textHeight(`${i + 1}. ${action.priority.toUpperCase()} | ${action.deadline}`, 10, true)
+    + textHeight(action.action, 11, true) + textHeight(`Fundamento: ${action.reason}`)
+    + textHeight(`Verificação: ${action.verification}`, 9);
+  section('04 / Plano de ação priorizado', analysis ? actionHeight(analysis.actions[0], 0) : 18);
   if (analysis) for (const [i, action] of Array.from(analysis.actions.entries())) {
-    space(30); text(`${i + 1}. ${action.priority.toUpperCase()} | ${action.deadline}`, 10, green, true);
+    space(Math.min(233, actionHeight(action, i))); text(`${i + 1}. ${action.priority.toUpperCase()} | ${action.deadline}`, 10, green, true);
     text(action.action, 11, navy, true); text(`Fundamento: ${action.reason}`); note(`Verificação: ${action.verification}`);
   } else note('Consulte as recomendações do parecer legado. Ações estruturadas estarão disponíveis nas novas análises.');
   if (config?.comments?.trim()) { section('Observações do consultor'); text(config.comments); }
 
-  newPage(); section('05 / Evidências e rastreabilidade');
+  section('05 / Evidências e rastreabilidade', 80);
   note('Histórico observado. Nenhuma projeção foi misturada às medições.');
   const recent = history.slice(-12);
   if (recent.length >= 2) {
@@ -139,8 +150,12 @@ export async function createReportPdf(input: {
     cells.forEach((cell, i) => doc.text(safeText(cell), [20, 60, 88, 118, 158][i], y + 1));
     y += 8;
   };
+  space(16);
   tableRow(['Data', 'NDVI', 'NDWI', 'LST (°C)', 'Nuvens (%)'], true);
-  for (const r of [...recent].reverse()) tableRow([dateLabel(r.date), pdfNumber(r.ndvi), pdfNumber(r.ndwi), r.temperature == null ? '-' : pdfNumber(r.temperature, 1), r.cloudCover == null ? '-' : pdfNumber(r.cloudCover * 100, 0)]);
+  for (const r of [...recent].reverse()) {
+    if (y + 8 > 273) { newPage(); tableRow(['Data', 'NDVI', 'NDWI', 'LST (°C)', 'Nuvens (%)'], true); }
+    tableRow([dateLabel(r.date), pdfNumber(r.ndvi), pdfNumber(r.ndwi), r.temperature == null ? '-' : pdfNumber(r.temperature, 1), r.cloudCover == null ? '-' : pdfNumber(r.cloudCover * 100, 0)]);
+  }
   if (!recent.length) note('Histórico real não disponível para esta exportação.');
   if (input.zones?.length) { section('Zonas da leitura selecionada'); for (const zone of input.zones) text(`${zone.name || zone.label || 'Zona'} | NDVI: ${pdfNumber(zone.ndvi_avg ?? zone.ndviAvg ?? zone.ndvi)} | Área: ${pdfNumber(zone.areaHa ?? zone.area_ha ?? zone.area)} ha`, 9); }
   section('06 / Limitações e responsabilidade técnica');
@@ -158,17 +173,38 @@ export async function createReportPdf(input: {
     note(`Custo: R$ ${pdfNumber(f.costPerHa)}/ha | Preço: R$ ${pdfNumber(f.pricePerBag)}/saca.`);
   }
 
-  const images = [ { label: `RGB atual / ${dateLabel(reading?.date)}`, url: reading?.satelliteImage },
-    { label: `RGB anterior / ${dateLabel(previous?.date)}`, url: previous?.satelliteImage },
-    { label: `Imagem térmica / ${dateLabel(reading?.date)}`, url: reading?.thermalImage } ];
-  const loaded = await Promise.all(images.map(async i => ({ ...i, data: i.url ? await imageLoader(i.url) : null })));
-  if (images.some(img => img.url)) { newPage(); section('Registro visual de satélite'); }
+  const warnings: string[] = [];
+  const images = [ { label: `RGB atual / ${dateLabel(reading?.date)}`, row: reading, field: 'satelliteImage' as const },
+    { label: `RGB anterior / ${dateLabel(previous?.date)}`, row: previous, field: 'satelliteImage' as const },
+    { label: `Imagem térmica / ${dateLabel(reading?.date)}`, row: reading, field: 'thermalImage' as const } ];
+  const loaded = await Promise.all(images.map(async i => {
+    const original = i.row?.[i.field];
+    // A persisted replacement may repair a legacy URL, but must be the SAME reading.
+    const repaired = input.history.find(r => usable(r) && r.farmId === farm.id && r.id === i.row?.id && r.date === i.row.date)?.[i.field];
+    const candidates = Array.from(new Set([original, repaired].filter((url): url is string => !!url)));
+    for (const url of candidates) {
+      if (url.includes('earthengine.googleapis.com') || url.includes('images.unsplash.com')) continue;
+      try {
+        const data = await imageLoader(url);
+        if (data) { const dimensions = doc.getImageProperties(data); return { ...i, data, dimensions, warning: null }; }
+      } catch { /* A failed image must never prevent the textual report export. */ }
+    }
+    const reason = original?.includes('earthengine.googleapis.com')
+      ? 'endereço temporário antigo; não há cópia permanente disponível'
+      : candidates.length ? 'não foi possível carregar a imagem' : 'sem imagem registrada';
+    return { ...i, data: null, dimensions: null, warning: `${i.label}: ${reason}.` };
+  }));
+  warnings.push(...loaded.flatMap(img => img.warning ? [img.warning] : []));
+  input.onImageWarnings?.(warnings);
+  const available = loaded.filter(img => img.data && img.dimensions);
+  if (available.length) { newPage(); section('Registro visual de satélite'); }
+  else section('Disponibilidade das imagens');
   function imagePanel(img: typeof loaded[number], x: number, width: number, height: number) {
     doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(green); doc.text(img.label, x, y);
     doc.setFillColor(pale); doc.rect(x, y + 5, width, height, 'F');
-    if (img.data) {
+    if (img.data && img.dimensions) {
       try {
-        const dimensions = doc.getImageProperties(img.data);
+        const dimensions = img.dimensions;
         const ratio = Math.min(width / dimensions.width, height / dimensions.height);
         const w = dimensions.width * ratio, h = dimensions.height * ratio;
         doc.addImage(img.data, x + (width - w) / 2, y + 5 + (height - h) / 2, w, h);
@@ -176,13 +212,18 @@ export async function createReportPdf(input: {
       } catch { /* Preserve the report even if an old image cannot be decoded. */ }
     }
     doc.setFont('helvetica', 'normal'); doc.setTextColor(muted); doc.setFontSize(9);
-    doc.text(img.url ? 'Imagem indisponível' : 'Sem imagem registrada', x + width / 2, y + 5 + height / 2, { align: 'center' });
+    doc.text('Imagem indisponível', x + width / 2, y + 5 + height / 2, { align: 'center' });
   }
-  if (images.some(img => img.url)) {
-    space(90); imagePanel(loaded[0], 17, 85, 72); imagePanel(loaded[1], 108, 85, 72); y += 87;
-    if (loaded[2].url) { space(106); imagePanel(loaded[2], 17, 176, 90); y += 104; }
+  if (available.length) {
+    const rgb = available.filter(img => img.field === 'satelliteImage');
+    if (rgb.length) {
+      space(90); rgb.forEach((img, i) => imagePanel(img, i === 0 ? 17 : 108, rgb.length === 1 ? 176 : 85, 72)); y += 87;
+    }
+    const thermal = available.find(img => img.field === 'thermalImage');
+    if (thermal) { space(106); imagePanel(thermal, 17, 176, 90); y += 104; }
     note('Imagens vinculadas às leituras indicadas. Enquadramentos RGB e térmico podem diferir. Nuvens e resolução limitam a interpretação visual.');
   }
+  for (const warning of warnings) note(warning);
   for (let i = 1; i <= doc.getNumberOfPages(); i++) {
     doc.setPage(i); doc.setDrawColor('#D4DFE2'); doc.setLineWidth(.3); doc.line(17, 280, 193, 280);
     doc.setTextColor(muted); doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
