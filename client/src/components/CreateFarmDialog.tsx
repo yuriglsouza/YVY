@@ -273,7 +273,7 @@ function FarmForm({
       </nav>
       <div
         ref={contentRef}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 sm:p-7"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-7"
       >
         <div className="mb-6">
           <h3
@@ -430,9 +430,9 @@ function FarmForm({
         {step === 1 && (
           <section
             aria-label="Localização e área"
-            className="grid gap-6 lg:grid-cols-[250px_minmax(0,1fr)]"
+            className="grid gap-3 lg:gap-6 lg:grid-cols-[250px_minmax(0,1fr)]"
           >
-            <div className="space-y-5">
+            <div className="space-y-3 lg:space-y-5">
               <p className="text-sm font-medium">Como deseja definir a área?</p>
               <div className="flex flex-col gap-2">
                 <Button
@@ -461,11 +461,11 @@ function FarmForm({
                   Informar manualmente
                 </Button>
               </div>
-              <div className="rounded-xl border border-primary/20 bg-primary/5 p-5">
+              <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 lg:p-5">
                 <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                   {form.watch("polygon") ? "Área delimitada" : "Área informada"}
                 </p>
-                <p className="mt-2 text-3xl font-semibold tracking-tight text-primary">
+                <p className="mt-1 text-xl lg:mt-2 lg:text-3xl font-semibold tracking-tight text-primary">
                   {form.watch("sizeHa") > 0
                     ? formatAreaHa(form.watch("sizeHa"))
                     : "— ha"}
@@ -723,7 +723,7 @@ function FarmForm({
           </div>
         </section>
       </div>
-      <footer className="flex shrink-0 flex-col-reverse gap-2 border-t border-border bg-card px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:py-4 sm:px-7">
+      <footer className="flex shrink-0 flex-row gap-2 border-t border-border bg-card px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:py-4 sm:px-7">
         <Button
           type="button"
           variant="ghost"
@@ -732,7 +732,7 @@ function FarmForm({
         >
           Cancelar
         </Button>
-        <div className="flex items-center justify-end gap-2 [&>button]:flex-1 sm:[&>button]:flex-none">
+        <div className="flex flex-1 items-center justify-end gap-2 [&>button]:flex-1 sm:[&>button]:flex-none">
           {step > 0 && (
             <Button
               type="button"
@@ -811,7 +811,7 @@ export function CreateFarmDialog() {
         </Button>
       </DialogTrigger>
       <DialogContent className={dialogClass}>
-        <DialogHeader className="shrink-0 px-5 pb-5 pt-6 text-left sm:px-7">
+        <DialogHeader className="shrink-0 px-4 pb-2 pt-4 text-left sm:px-7 sm:pb-5 sm:pt-6">
           <DialogTitle className="text-2xl font-display">
             Nova fazenda
           </DialogTitle>
@@ -875,7 +875,7 @@ export function EditFarmDialog({
         )}
       </DialogTrigger>
       <DialogContent className={dialogClass}>
-        <DialogHeader className="shrink-0 px-5 pb-5 pt-6 text-left sm:px-7">
+        <DialogHeader className="shrink-0 px-4 pb-2 pt-4 text-left sm:px-7 sm:pb-5 sm:pt-6">
           <DialogTitle className="text-2xl font-display">
             Editar Fazenda
           </DialogTitle>
