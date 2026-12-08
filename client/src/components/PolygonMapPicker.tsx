@@ -500,8 +500,8 @@ export function PolygonMapPicker({
       <div className="relative isolate">
         <div
           ref={mapContainerRef}
-          style={{ width: "100%", position: "relative", zIndex: 0, touchAction: "none" }}
-          className="h-[clamp(280px,48dvh,420px)] sm:h-[420px] rounded-xl border border-border overflow-hidden"
+          style={{ width: "100%", height: "clamp(280px, 48dvh, 420px)", minHeight: 280, position: "relative", zIndex: 0, touchAction: "none" }}
+          className="h-[320px] sm:h-[420px] rounded-xl border border-border overflow-hidden"
         />
         {mode === "drawing" && (
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
